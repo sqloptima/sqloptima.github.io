@@ -12,6 +12,7 @@ const blogImageExtensions:Record<string,"gif"|"png"|"jpg">={
   "sql-server-security-ransomware-resilient-backups":"png",
   "always-encrypted-sql-server-practical-guide":"gif",
   "database-attack-surface-defense-practical-guide":"jpg",
+  "regex-in-sqlserver-2025":"jpg",
 };
 const blogImage=(slug:string)=>`/images/blog/${slug}.${blogImageExtensions[slug]??"svg"}`;
 export async function generateMetadata({params}:{params:Promise<{slug:string}>}):Promise<Metadata>{const {slug}=await params;const item=getContent("blog",slug);return item?{title:item.title,description:item.description,alternates:{canonical:`/blog/${slug}/`},openGraph:{images:[blogImage(slug)]}}:{title:"Article not found"}}

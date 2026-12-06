@@ -1,0 +1,169 @@
+---
+title: Why SQL Server uses so much memory — and how to troubleshoot it
+description: High SQL Server RAM use is usually the buffer pool caching data pages. Use Microsoft’s memory manager, clerk, and working-set signals before you change max server memory.
+summary: Read target and total server memory, name the clerk, and separate Windows paging from pressure inside the SQL Server engine.
+date: 2026-10-07
+published: true
+category: Performance
+---
+
+A SQL Server process that sits near the top of Task Manager is usually doing what it was built to do. The Database Engine keeps a buffer pool so it can serve data and index pages from memory instead of repeating the most expensive work it does: reading those pages from disk. Microsoft’s [memory architecture guide](https://learn.microsoft.com/en-us/sql/relational-databases/memory-management-architecture-guide?view=sql-server-ver17) states the two goals directly: keep the buffer pool from growing until the whole computer is short of memory, and keep physical I/O small by letting the buffer pool grow.
+
+Steady high usage is expected. The [troubleshooting guide](https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/troubleshoot-memory-issues) answers the common question in one place: by design, the buffer pool grows toward `max server memory`, and that growth is not a leak. The failure mode is different. Queries time out waiting for memory, the lazy writer becomes very active, or Windows trims SQL Server’s working set and writes error 17890.
+
+The diagram above is the layout those articles describe: Windows physical memory and the Virtual Memory Manager, then `sqlservr.exe` split into SQLOS, the memory manager, the clerks inside `max server memory`, and the allocations that sit outside that cap. The diagnostic script on this page collects the counters used below. Pair the cache-hit reading with [Buffer cache hit ratio is not a silver bullet](/blog/buffer-cache-hit-ratio/) when a high ratio still coincides with latency.
+
+## What Windows is doing with the memory
+
+The Windows Virtual Memory Manager maps committed regions of a process address space onto physical RAM. Virtual memory can exceed physical memory, so a large program can run on hosts with different RAM sizes. Performance suffers when virtual memory runs well ahead of the combined working sets of the processes on the machine, because the system then has to move pages to and from disk.
+
+Two Windows facts matter when someone reads Task Manager:
+
+- **Committed memory** is address space SQL Server has promised to use.
+- The **working set** is the part of that commit that is currently resident in RAM.
+
+They diverge when Windows trims the process. With Lock Pages in Memory disabled, the engine can log [MSSQLSERVER_17890](https://learn.microsoft.com/en-us/sql/relational-databases/memory-management-architecture-guide?view=sql-server-ver17):
+
+```text
+A significant part of SQL Server process memory has been paged out. This may result in a performance degradation. Duration: #### seconds. Working set (KB): ####, committed (KB): ####, memory utilization: ##%.
+```
+
+The percentages in that message are the evidence. There is no universal “bad” ratio to memorize. A long duration, a working set far below the commit, and a drop in `memory utilization` are the incident.
+
+## How the engine grows and shrinks
+
+SQL Server does not allocate its whole target at startup. It computes a virtual-address reservation for the buffer pool from physical memory, worker threads, and startup parameters, then commits only what the current load needs. Microsoft calls the climb from startup to that target **ramp-up**. During ramp-up, single-page reads can be turned into eight-page (one extent) reads so a large cache fills faster.
+
+After that, growth follows the workload. The engine asks Windows whether free physical memory is available and uses it when the workload needs it. A quiet instance does not keep expanding its address space. If another application starts and free memory falls, SQL Server releases memory back to Windows until the shortage eases or until usage reaches `min server memory`. It can free and acquire several megabytes a second. A smooth decline in available memory while SQL Server is the main server process is the documented default, not a leak.
+
+`sys.dm_os_process_memory` is the process view. `memory_utilization_percentage`, `process_physical_memory_low`, and `process_virtual_memory_low` are the flags the architecture guide exposes for this decision. The same guide’s sample is the right companion to the script at the top of the page:
+
+```sql
+SELECT physical_memory_in_use_kb / 1024 AS sql_physical_memory_in_use_MB,
+       locked_page_allocations_kb / 1024 AS sql_locked_page_allocations_MB,
+       virtual_address_space_committed_kb / 1024 AS sql_VAS_committed_MB,
+       memory_utilization_percentage,
+       process_physical_memory_low,
+       process_virtual_memory_low
+FROM sys.dm_os_process_memory;
+```
+
+## Schedulers, NUMA, and the resource monitor
+
+SQLOS lines schedulers up with logical CPUs and distributes buffer-pool pages across hardware NUMA nodes, so a thread can read a page from local memory instead of from another node. The startup error log records the socket, core, and logical-processor count, then the CPU mask for each node. Confirm it with `sys.dm_os_schedulers` for online schedulers and with `sys.dm_os_nodes` joined to `sys.dm_os_memory_nodes`. Microsoft’s LPIM sample excludes the dedicated admin connection with `node_state_desc <> 'ONLINE DAC'`.
+
+On SQL Server 2016 and later, automatic [soft-NUMA](https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/soft-numa-sql-server?view=sql-server-ver17) turns on when the engine sees more than eight physical cores per NUMA node or socket. It builds soft nodes that ideally hold eight physical cores, and may use as few as four. Soft-NUMA changes scheduler grouping. It does not create extra lazy writers: the lazy writer is tied to the physical NUMA memory nodes the hardware presents. `sys.dm_os_sys_info` exposes the result in `softnuma_configuration_desc`.
+
+The background task that watches memory is the **Resource Monitor**. It tracks external and internal indicators and broadcasts a notification when one of them changes. Those notifications land in ring buffers as `RESOURCE_MEMPHYSICAL_HIGH`, `RESOURCE_MEMPHYSICAL_LOW`, `RESOURCE_MEMPHYSICAL_STEADY`, or `RESOURCE_MEMVIRTUAL_LOW`. Memory brokers, one set per Resource Governor pool, then tell each cache whether to grow or shrink. The SQL Server Support article on the [Resource Monitor ring buffer](https://learn.microsoft.com/en-us/archive/blogs/psssql/how-it-works-what-are-the-ring_buffer_resource_monitor-telling-me) is the field guide for the indicator values: a system indicator means Windows applied pressure; a process indicator means SQL Server detected the condition internally.
+
+## Clerks, stores, and memory objects
+
+Since SQL Server 2012, single-page allocations, multi-page allocations, and CLR allocations go through one “any size” page allocator and count toward `min server memory` and `max server memory`. Thread stacks and direct Windows allocations do not. That is why `max server memory` is the cap for the clerks you see in `sys.dm_os_memory_clerks`, and why the process can still be larger than that cap.
+
+`DBCC MEMORYSTATUS` groups the engine’s consumers as memory clerks, cache stores, user stores, and object stores. The practical starting point is still the clerks DMV, ordered by `pages_kb`:
+
+| What you see | What Microsoft says it means |
+| --- | --- |
+| `MEMORYCLERK_SQLBUFFERPOOL` | Data and index pages. An 8 KB buffer matches an 8 KB page. On a data-serving instance this clerk should lead. |
+| `CACHESTORE_SQLCP` | Ad hoc and prepared plans. A very large store usually means unparameterized SQL. |
+| `CACHESTORE_OBJCP` | Plans for procedures, functions, and triggers. |
+| `OBJECTSTORE_LOCK_MANAGER` | Lock structures. A lock is about 64 bytes plus 32 bytes per owner. Large growth points at long transactions or many locks. |
+| `MEMORYCLERK_SQLQERESERVATIONS` | Query execution grants for sorts and hashes. |
+| `TokenAndPermUserStore` | Security token cache. A runaway store has its own troubleshooting path, including trace flag 4618. |
+| `MEMORYCLERK_XTP` | In-Memory OLTP. Treat it as its own memory consumer. |
+| `MEMORYCLERK_HOST` | Some Microsoft DLLs in the process, such as MSOLEDBSQL, that report allocations through the clerk infrastructure. |
+
+Heap allocators inside the engine are **memory objects**, listed by `sys.dm_os_memory_objects`. They are not a second copy of the clerk totals. A `CMemThread` object can be partitioned by node or by CPU, and a hot one shows up as `CMEMTHREAD` waits plus a rising `contention_factor`.
+
+Cache stores shrink with clock hands. Each store has an internal hand and an external hand. Slava Oks’s [clock-hand notes](https://learn.microsoft.com/en-us/archive/blogs/slavao/q-and-a-clock-hands-what-are-they-for) on the SQL Server engineering blog define the columns in `sys.dm_os_memory_cache_clock_hands`: `rounds_count`, `removed_all_rounds_count`, and `removed_last_round_count`. An external hand that stays in the running state is ongoing memory pressure. An internal hand runs when that one cache is large relative to the others, which is common with a flood of ad hoc plans.
+
+The buffer pool’s equivalent pressure signal is **Lazy writes/sec** on the [Buffer Manager object](https://learn.microsoft.com/en-us/sql/relational-databases/performance-monitor/sql-server-buffer-manager-object?view=sql-server-ver17). The lazy writer flushes batches of dirty, aged buffers so those buffers can be reused. **Page life expectancy** is the number of seconds a page stays in the pool without references. Microsoft does not publish a single healthy PLE number. Read it next to page reads, lazy writes, and the workload, which is the same caution as in the buffer-cache article. The threshold printed by `memory_diagnostics.sql` is that script’s own calculation.
+
+## Target memory and total memory
+
+[Monitor memory usage](https://learn.microsoft.com/en-us/sql/relational-databases/performance-monitor/monitor-memory-usage?view=sql-server-ver17) defines the two Memory Manager counters:
+
+- **Total Server Memory (KB)** is the operating-system memory the SQL Server memory manager has committed. It grows with activity after startup. The same value is `committed_kb` in `sys.dm_os_sys_info`.
+- **Target Server Memory (KB)** is the ideal amount SQL Server could consume based on recent workload. The same value is `committed_target_kb`.
+
+`committed_target_kb` is calculated from the system load, memory requested by current processes, installed RAM, and configuration. When the target is above the commit, the memory manager tries to obtain more. When the target is below the commit, it tries to shrink. The target always includes stolen and reserved memory.
+
+Read the pair only after you know whether the instance has been up long enough to finish ramp-up:
+
+```sql
+SELECT sqlserver_start_time,
+       committed_kb / 1024 AS total_server_memory_mb,
+       committed_target_kb / 1024 AS target_server_memory_mb
+FROM sys.dm_os_sys_info;
+```
+
+After a period of typical operation, total and target should be similar. Total far below target in that steady state is a memory-pressure signal: the engine wants more and is not getting it. Total below target in the first minutes after startup is the expected ramp. Total above both the target and `max server memory` is a different case. Since SQL Server 2012, a multi-page request (more than 8 KB) can over-commit briefly when memory is fragmented, rather than fail the allocation. The Resource Monitor then signals consumers to release memory and pull total back under the target. Microsoft calls out large columnstore and batch-mode queries, columnstore builds, backups, tracing, and large grants as the usual triggers. On SQL Server 2019, trace flag 8121 makes that cleanup more aggressive. On SQL Server 2022 and later, that behavior is already on.
+
+## Three places pressure can start
+
+The troubleshooting article splits low-memory causes into three groups. The symptoms overlap: extra lazy-writer I/O, a higher recompile rate, queries that run longer because they wait on memory grants, and extra CPU.
+
+**External pressure** comes from outside `sqlservr.exe`. Other applications exhaust RAM, a driver forces working-set trimming, or the page file itself is exhausted so new allocations fail. SQL Server is one of the few processes that listens for the Windows low-memory notification and shrinks. When it shrinks, a query that needed a grant or a new buffer can fail even though SQL Server “gave memory back.” Collect `Memory\Available MBytes`, `Process\Working Set`, and `Process\Private Bytes` for every process, and read the System log for low-virtual-memory events.
+
+**Internal pressure from modules that are not the engine** is memory inside the process that clerks do not fully explain. Linked-server providers, extended procedures, OLE automation, SQLCLR hosted code, and security products that inject DLLs all qualify. Microsoft’s worked example: Private Bytes at 300 GB and Total Server Memory at 250 GB means about 50 GB in the process is outside the engine. With Lock Pages in Memory on, Private Bytes is often only a few hundred megabytes to 1–2 GB; a Private Bytes value of 4–5 GB in that configuration is a hint to inventory DLLs with `sys.dm_os_loaded_modules`.
+
+**Internal engine pressure** is a clerk. Error 701 is a failure to allocate memory for the query. Error 802 is a failure to allocate a buffer-pool page. Error 8645 is a failure to get a memory grant. `RESOURCE_SEMAPHORE` waits are the grant queue. For row-mode execution the initial grant cannot grow; a sort or hash that needs more spills to `tempdb`. Batch mode can grow the grant up to an internal threshold and then spills if that is still not enough. `min memory per query` raises the floor for every grant. Microsoft warns that setting it high increases competition and reduces concurrency.
+
+A user connection is another fixed cost: about `(3 * network_packet_size) + 94 KB`, and the default packet size is 4 KB. With MARS enabled the formula adds three packet sizes per logical connection. Thousands of connections are a memory consumer before any query cache is considered.
+
+## max server memory and Lock Pages in Memory
+
+The default `max server memory (MB)` is 2,147,483,647 MB, which means “no practical cap.” The [server memory configuration](https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/server-memory-server-configuration-options?view=sql-server-ver17) article recommends configuring a cap on every version. Its summary table gives **75% of available system memory that other processes are not already using** as the recommended value. The longer method on the same page is more precise for a single instance:
+
+1. Start from total operating-system memory.
+2. Subtract thread stacks that `max server memory` does not control. On 64-bit SQL Server the stack is 2,048 KB, multiplied by the calculated max worker threads.
+3. Subtract another 25% for backup buffers, extended-procedure DLLs, OLE automation, and linked-server providers.
+4. What remains is the `max server memory (MB)` setting.
+
+The calculator below uses the reservation from the server config calculator: **1 GB, plus 1 GB for every 4 GB of RAM up through 16 GB, plus 1 GB for every 8 GB above 16 GB**. A 64 GB server reserves 11 GB. It then subtracts other services on the host, holds back 12 percent when a readable Always On secondary shares the box (the usual range is 10–15 percent), divides by the number of instances, and clamps the result to the edition buffer-pool cap. Standard through SQL Server 2022 is clamped at 128 GB. SQL Server 2025 Standard is clamped at 256 GB. Enterprise is not clamped.
+
+<MaxServerMemoryCalculator />
+
+Edition caps still apply. Standard edition supports up to 128 GB through SQL Server 2022, and up to 256 GB starting with SQL Server 2025. Setting max below the edition limit does not raise the edition limit.
+
+`min server memory` defaults to 0, and 0 is the recommended value. SQL Server does not allocate that minimum at startup. Once workload has pushed usage to the minimum, the engine will not release memory below it unless you lower the setting. Microsoft recommends against setting min and max to the same value. On a VM, a modest minimum can stop the host from ballooning the guest below a usable cache, but the minimum is not a promise that the workload will ever reach it.
+
+**Lock Pages in Memory** is the Windows user right that lets the service account pin pages with the AWE APIs so Windows cannot page them out. Standard edition and higher can use it; since SQL Server 2012, trace flag 845 is not required. It does not freeze the buffer pool: clerks can still grow and shrink. Enable it when you have evidence of trimming — error 17890, or a sudden drop in Total Server Memory — and only after `max server memory` is an explicit number. Leaving the 2,147,483,647 MB default in place while pages are locked can destabilize the rest of the machine. `sql_memory_model_desc` in `sys.dm_os_sys_info` reports `CONVENTIONAL`, `LOCK_PAGES`, or `LARGE_PAGES`. The error log line `Using locked pages in the memory manager` and a non-zero `locked_page_allocations_kb` confirm it is active. `LARGE_PAGES` is trace flag 834 and is an advanced configuration Microsoft does not recommend for most systems.
+
+## What to collect, and what a result means
+
+Microsoft’s troubleshooting article asks for five Performance Monitor objects: Memory\Available MBytes, Process\Working Set, Process\Private Bytes, every SQL Server:Memory Manager counter, and every SQL Server:Buffer Manager counter. Inside the engine, sample `sys.dm_os_memory_clerks` more than once so you can see which clerk is growing. SSMS Standard Reports → Memory Consumption is the same picture for a single look. `DBCC MEMORYSTATUS` is the detailed snapshot when the clerk list is not enough.
+
+`memory_diagnostics.sql` is read-only. It needs `VIEW SERVER STATE` on older builds, or the matching performance permission later. Run it against the intended instance and keep the server name, `sqlserver_start_time`, and the collection time with the output.
+
+| Result | How to read it against the docs |
+| --- | --- |
+| Memory overview | Compare max server memory, target (`committed_target_kb`), and total (`committed_kb`). Similar target and total after ramp-up is the healthy steady state. Total well below target after ramp-up means the instance is not getting the memory it is asking for. |
+| Page life expectancy | Seconds a page has stayed unreferenced, per NUMA node. Use it with lazy writes and page reads. The script’s numeric threshold is its own heuristic. |
+| Memory nodes | Committed memory and locked pages per node. Skip the dedicated admin connection. |
+| Top clerks | Buffer pool first is normal caching. `CACHESTORE_SQLCP`, `OBJECTSTORE_LOCK_MANAGER`, or `MEMORYCLERK_SQLQERESERVATIONS` each have a different fix, described above. |
+| Memory grants | Any waiting grant is a current shortage for sort or hash memory. |
+
+Short-term relief, if users are failing and you still need time to find the clerk, is documented as `DBCC FREESYSTEMCACHE`, `DBCC FREESESSIONCACHE`, or `DBCC FREEPROCCACHE`. Each one throws away cache the workload must rebuild. A service restart is the last resort because it drops connections. Neither step is a configuration.
+
+## What to leave alone
+
+- High committed memory with a resident working set and a buffer-pool-sized clerk list is the cache working. Set a cap so Windows keeps a reserve, and leave the cache alone.
+- Raising `max server memory` does not fix a plan cache, a lock store, or a grant spill.
+- Turning on Lock Pages in Memory while max server memory is still the default pins too much RAM.
+- Comparing target and total across a restart mixes ramp-up with steady state. Record `sqlserver_start_time` with every sample.
+- `DBCC FREEPROCCACHE` during the incident erases the plan evidence you need next.
+
+The investigation is finished when you can name the layer — Windows, a non-engine DLL, or a specific clerk — and a single change moves Available MBytes, total versus target, the clerk, and the user-facing errors in the same direction.
+
+## Sources
+
+- Microsoft Learn, [Memory management architecture guide](https://learn.microsoft.com/en-us/sql/relational-databases/memory-management-architecture-guide?view=sql-server-ver17).
+- Microsoft Learn, [Monitor memory usage](https://learn.microsoft.com/en-us/sql/relational-databases/performance-monitor/monitor-memory-usage?view=sql-server-ver17).
+- Microsoft Learn, [Server memory configuration options](https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/server-memory-server-configuration-options?view=sql-server-ver17), including Lock Pages in Memory.
+- Microsoft Learn, [Troubleshoot out of memory or low memory issues in SQL Server](https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/troubleshoot-memory-issues).
+- Microsoft Learn, [Use DBCC MEMORYSTATUS to monitor memory usage](https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/dbcc-memorystatus-monitor-memory-usage).
+- Microsoft Learn, [Soft-NUMA (SQL Server)](https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/soft-numa-sql-server?view=sql-server-ver17).
+- Microsoft Learn, [SQL Server:Buffer Manager object](https://learn.microsoft.com/en-us/sql/relational-databases/performance-monitor/sql-server-buffer-manager-object?view=sql-server-ver17).
+- Slava Oks, SQL Server Engineering Team, [Q and A: Clock Hands — what are they for?](https://learn.microsoft.com/en-us/archive/blogs/slavao/q-and-a-clock-hands-what-are-they-for)
+- Microsoft SQL Server Support, [How It Works: What are the RING_BUFFER_RESOURCE_MONITOR telling me?](https://learn.microsoft.com/en-us/archive/blogs/psssql/how-it-works-what-are-the-ring_buffer_resource_monitor-telling-me)

@@ -36,7 +36,9 @@ for (const filename of fs.readdirSync(contentDir).filter((name) => name.endsWith
     slug === "ai-assisted-sql-from-prompting-to-proof" ||
     slug === "database-attack-surface-defense-practical-guide" ||
     slug === "sql-server-security-ransomware-resilient-backups" ||
-    slug === "always-encrypted-sql-server-practical-guide"
+    slug === "always-encrypted-sql-server-practical-guide" ||
+    slug === "sql-server-memory-utilization-troubleshooting" ||
+    slug === "regex-in-sqlserver-2025"
   ) continue;
   const parsed = matter(fs.readFileSync(path.join(contentDir, filename), "utf8"));
   const title = String(parsed.data.title);

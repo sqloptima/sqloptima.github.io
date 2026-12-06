@@ -9,6 +9,7 @@ function blogImage(slug: string) {
     "sql-server-security-ransomware-resilient-backups": "png",
     "always-encrypted-sql-server-practical-guide": "gif",
     "database-attack-surface-defense-practical-guide": "jpg",
+    "regex-in-sqlserver-2025": "jpg",
   };
   return `/images/blog/${slug}.${imageExtensions[slug] ?? "svg"}`;
 }
