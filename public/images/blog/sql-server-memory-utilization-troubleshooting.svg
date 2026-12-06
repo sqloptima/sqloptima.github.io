@@ -1,0 +1,180 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" role="img" aria-labelledby="title desc">
+  <title id="title">SQL Server memory architecture</title>
+  <desc id="desc">Windows physical memory, the Virtual Memory Manager, and the SQL Server process: SQLOS, NUMA, Resource Monitor, min and max server memory, target and total server memory, and the memory clerks inside that cap.</desc>
+  <defs>
+    <linearGradient id="page" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f8fbff"/>
+      <stop offset="1" stop-color="#e4f1fb"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f4f9fd"/>
+    </linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f7fbfe"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="blueHead" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1d6fbf"/>
+      <stop offset="1" stop-color="#154e8a"/>
+    </linearGradient>
+    <linearGradient id="tealHead" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f766e"/>
+      <stop offset="1" stop-color="#115e59"/>
+    </linearGradient>
+    <linearGradient id="amberHead" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c2410c"/>
+      <stop offset="1" stop-color="#9a3412"/>
+    </linearGradient>
+    <filter id="lift" x="-12%" y="-18%" width="124%" height="150%">
+      <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#1e3a5f" flood-opacity=".18"/>
+    </filter>
+    <filter id="liftSm" x="-15%" y="-20%" width="130%" height="155%">
+      <feDropShadow dx="0" dy="7" stdDeviation="5" flood-color="#1e3a5f" flood-opacity=".16"/>
+    </filter>
+  </defs>
+  <rect width="1200" height="900" fill="url(#page)"/>
+  <text x="36" y="46" fill="#0f2744" font-family="Segoe UI, Arial, sans-serif" font-size="28" font-weight="700">SQL Server memory architecture</text>
+  <text x="36" y="72" fill="#3d5a73" font-family="Segoe UI, Arial, sans-serif" font-size="15">Windows commits virtual memory. SQLOS places the work. The memory manager grows the clerks only as far as the target.</text>
+
+  <g filter="url(#lift)" font-family="Segoe UI, Arial, sans-serif">
+    <rect x="28" y="96" width="368" height="118" rx="16" fill="#d7e7f5"/>
+    <rect x="28" y="90" width="368" height="118" rx="16" fill="url(#face)" stroke="#d5e6f4"/>
+    <rect x="28" y="90" width="368" height="36" rx="16" fill="url(#blueHead)"/>
+    <rect x="28" y="110" width="368" height="16" fill="#1d6fbf"/>
+    <text x="44" y="114" fill="#fff" font-size="15" font-weight="700">Physical RAM</text>
+    <text x="44" y="146" fill="#0f2744" font-size="13">Finite pages the OS can hand out.</text>
+    <text x="44" y="166" fill="#3d5a73" font-size="13">SQL Server caches data here so</text>
+    <text x="44" y="184" fill="#3d5a73" font-size="13">queries do not reread the files.</text>
+  </g>
+  <g filter="url(#liftSm)" font-family="Segoe UI, Arial, sans-serif">
+    <rect x="416" y="96" width="368" height="118" rx="16" fill="#d7e7f5"/>
+    <rect x="416" y="90" width="368" height="118" rx="16" fill="url(#face)" stroke="#d5e6f4"/>
+    <rect x="416" y="90" width="368" height="36" rx="16" fill="url(#blueHead)"/>
+    <rect x="416" y="110" width="368" height="16" fill="#1d6fbf"/>
+    <text x="432" y="114" fill="#fff" font-size="15" font-weight="700">Virtual Memory Manager</text>
+    <text x="432" y="146" fill="#0f2744" font-size="13">Maps committed virtual addresses</text>
+    <text x="432" y="166" fill="#3d5a73" font-size="13">to physical pages. Virtual memory</text>
+    <text x="432" y="184" fill="#3d5a73" font-size="13">can exceed installed RAM.</text>
+  </g>
+  <g filter="url(#liftSm)" font-family="Segoe UI, Arial, sans-serif">
+    <rect x="804" y="96" width="368" height="118" rx="16" fill="#f3d7cc"/>
+    <rect x="804" y="90" width="368" height="118" rx="16" fill="url(#face)" stroke="#f0d5c8"/>
+    <rect x="804" y="90" width="368" height="36" rx="16" fill="url(#amberHead)"/>
+    <rect x="804" y="110" width="368" height="16" fill="#c2410c"/>
+    <text x="820" y="114" fill="#fff" font-size="15" font-weight="700">Working set and page file</text>
+    <text x="820" y="146" fill="#0f2744" font-size="13">Resident RAM versus committed</text>
+    <text x="820" y="166" fill="#3d5a73" font-size="13">memory. A trimmed working set</text>
+    <text x="820" y="184" fill="#3d5a73" font-size="13">is logged as error 17890.</text>
+  </g>
+
+  <g filter="url(#lift)">
+    <rect x="24" y="234" width="1152" height="642" rx="22" fill="#c5daf0"/>
+    <rect x="24" y="226" width="1152" height="642" rx="22" fill="url(#panel)" stroke="#c5daf0"/>
+  </g>
+  <text x="48" y="262" fill="#0f2744" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700">sqlservr.exe</text>
+  <text x="168" y="262" fill="#3d5a73" font-family="Segoe UI, Arial, sans-serif" font-size="14">SQLOS places schedulers on NUMA nodes. The memory manager commits memory for the clerks.</text>
+
+  <g filter="url(#liftSm)" font-family="Segoe UI, Arial, sans-serif">
+    <rect x="44" y="286" width="360" height="150" rx="14" fill="#d7e7f5"/>
+    <rect x="44" y="280" width="360" height="150" rx="14" fill="url(#face)" stroke="#d5e6f4"/>
+    <text x="60" y="308" fill="#1d4e89" font-size="12" font-weight="700">SQLOS</text>
+    <text x="60" y="332" fill="#0f2744" font-size="16" font-weight="700">Schedulers</text>
+    <text x="60" y="358" fill="#3d5a73" font-size="13">One visible online scheduler</text>
+    <text x="60" y="378" fill="#3d5a73" font-size="13">for each logical CPU. A query</text>
+    <text x="60" y="398" fill="#3d5a73" font-size="13">runs on a scheduler in a node.</text>
+  </g>
+  <g filter="url(#liftSm)" font-family="Segoe UI, Arial, sans-serif">
+    <rect x="420" y="286" width="360" height="150" rx="14" fill="#d7e7f5"/>
+    <rect x="420" y="280" width="360" height="150" rx="14" fill="url(#face)" stroke="#d5e6f4"/>
+    <text x="436" y="308" fill="#1d4e89" font-size="12" font-weight="700">SQLOS</text>
+    <text x="436" y="332" fill="#0f2744" font-size="16" font-weight="700">NUMA nodes</text>
+    <text x="436" y="358" fill="#3d5a73" font-size="13">Buffer pages stay on the local</text>
+    <text x="436" y="378" fill="#3d5a73" font-size="13">hardware node. Soft-NUMA splits</text>
+    <text x="436" y="398" fill="#3d5a73" font-size="13">a socket with more than 8 cores.</text>
+  </g>
+  <g filter="url(#liftSm)" font-family="Segoe UI, Arial, sans-serif">
+    <rect x="796" y="286" width="360" height="150" rx="14" fill="#d7e7f5"/>
+    <rect x="796" y="280" width="360" height="150" rx="14" fill="url(#face)" stroke="#d5e6f4"/>
+    <text x="812" y="308" fill="#1d4e89" font-size="12" font-weight="700">SQLOS</text>
+    <text x="812" y="332" fill="#0f2744" font-size="16" font-weight="700">Resource Monitor</text>
+    <text x="812" y="358" fill="#3d5a73" font-size="13">Signals physical HIGH, LOW,</text>
+    <text x="812" y="378" fill="#3d5a73" font-size="13">or STEADY, and virtual LOW.</text>
+    <text x="812" y="398" fill="#3d5a73" font-size="13">Brokers then resize the caches.</text>
+  </g>
+
+  <g filter="url(#liftSm)" font-family="Segoe UI, Arial, sans-serif">
+    <rect x="44" y="454" width="1112" height="132" rx="14" fill="#d7e7f5"/>
+    <rect x="44" y="448" width="1112" height="132" rx="14" fill="url(#face)" stroke="#d5e6f4"/>
+    <text x="60" y="476" fill="#1d4e89" font-size="12" font-weight="700">MEMORY MANAGER</text>
+    <text x="60" y="506" fill="#0f2744" font-size="15" font-weight="700">min server memory</text>
+    <text x="60" y="528" fill="#3d5a73" font-size="13">Floor after ramp-up.</text>
+    <text x="60" y="548" fill="#3d5a73" font-size="13">Default and recommended: 0.</text>
+    <text x="330" y="506" fill="#0f2744" font-size="15" font-weight="700">max server memory</text>
+    <text x="330" y="528" fill="#3d5a73" font-size="13">Cap for engine clerks.</text>
+    <text x="330" y="548" fill="#3d5a73" font-size="13">About 75% of RAM left for SQL.</text>
+    <text x="620" y="506" fill="#0f2744" font-size="15" font-weight="700">Target</text>
+    <text x="620" y="528" fill="#3d5a73" font-size="13">committed_target_kb</text>
+    <text x="620" y="548" fill="#3d5a73" font-size="13">Ideal commit for this load.</text>
+    <text x="880" y="506" fill="#0f2744" font-size="15" font-weight="700">Total</text>
+    <text x="880" y="528" fill="#3d5a73" font-size="13">committed_kb</text>
+    <text x="880" y="548" fill="#3d5a73" font-size="13">Committed by the manager.</text>
+  </g>
+
+  <g filter="url(#liftSm)" font-family="Segoe UI, Arial, sans-serif">
+    <rect x="44" y="604" width="266" height="156" rx="14" fill="#c9ebe4"/>
+    <rect x="44" y="598" width="266" height="156" rx="14" fill="url(#face)" stroke="#c9ebe4"/>
+    <rect x="44" y="598" width="266" height="32" rx="14" fill="url(#tealHead)"/>
+    <rect x="44" y="616" width="266" height="14" fill="#0f766e"/>
+    <text x="58" y="620" fill="#fff" font-size="13" font-weight="700">Buffer pool</text>
+    <text x="58" y="652" fill="#0f2744" font-size="12">MEMORYCLERK_SQLBUFFERPOOL</text>
+    <text x="58" y="674" fill="#3d5a73" font-size="13">8 KB data and index pages.</text>
+    <text x="58" y="694" fill="#3d5a73" font-size="13">Usually the largest clerk.</text>
+    <text x="58" y="724" fill="#3d5a73" font-size="13">Lazy writer ages dirty pages.</text>
+  </g>
+  <g filter="url(#liftSm)" font-family="Segoe UI, Arial, sans-serif">
+    <rect x="326" y="604" width="266" height="156" rx="14" fill="#d7e7f5"/>
+    <rect x="326" y="598" width="266" height="156" rx="14" fill="url(#face)" stroke="#d5e6f4"/>
+    <rect x="326" y="598" width="266" height="32" rx="14" fill="url(#blueHead)"/>
+    <rect x="326" y="616" width="266" height="14" fill="#1d6fbf"/>
+    <text x="340" y="620" fill="#fff" font-size="13" font-weight="700">Cache stores</text>
+    <text x="340" y="652" fill="#0f2744" font-size="12">CACHESTORE_SQLCP / OBJCP</text>
+    <text x="340" y="674" fill="#3d5a73" font-size="13">Plans and prepared statements.</text>
+    <text x="340" y="694" fill="#3d5a73" font-size="13">Internal and external clock</text>
+    <text x="340" y="714" fill="#3d5a73" font-size="13">hands evict cold entries.</text>
+  </g>
+  <g filter="url(#liftSm)" font-family="Segoe UI, Arial, sans-serif">
+    <rect x="608" y="604" width="266" height="156" rx="14" fill="#d7e7f5"/>
+    <rect x="608" y="598" width="266" height="156" rx="14" fill="url(#face)" stroke="#d5e6f4"/>
+    <rect x="608" y="598" width="266" height="32" rx="14" fill="url(#blueHead)"/>
+    <rect x="608" y="616" width="266" height="14" fill="#1d6fbf"/>
+    <text x="622" y="620" fill="#fff" font-size="13" font-weight="700">User and object stores</text>
+    <text x="622" y="652" fill="#0f2744" font-size="12">USERSTORE / OBJECTSTORE</text>
+    <text x="622" y="674" fill="#3d5a73" font-size="13">TokenAndPermUserStore,</text>
+    <text x="622" y="694" fill="#3d5a73" font-size="13">lock manager, and other</text>
+    <text x="622" y="714" fill="#3d5a73" font-size="13">engine consumers.</text>
+  </g>
+  <g filter="url(#liftSm)" font-family="Segoe UI, Arial, sans-serif">
+    <rect x="890" y="604" width="266" height="156" rx="14" fill="#d7e7f5"/>
+    <rect x="890" y="598" width="266" height="156" rx="14" fill="url(#face)" stroke="#d5e6f4"/>
+    <rect x="890" y="598" width="266" height="32" rx="14" fill="url(#blueHead)"/>
+    <rect x="890" y="616" width="266" height="14" fill="#1d6fbf"/>
+    <text x="904" y="620" fill="#fff" font-size="13" font-weight="700">Query memory grants</text>
+    <text x="904" y="652" fill="#0f2744" font-size="12">MEMORYCLERK_SQLQERESERVATIONS</text>
+    <text x="904" y="674" fill="#3d5a73" font-size="13">Sort and hash workspace.</text>
+    <text x="904" y="694" fill="#3d5a73" font-size="13">Wait: RESOURCE_SEMAPHORE.</text>
+    <text x="904" y="714" fill="#3d5a73" font-size="13">Failure: error 8645.</text>
+  </g>
+
+  <g filter="url(#liftSm)" font-family="Segoe UI, Arial, sans-serif">
+    <rect x="44" y="778" width="1112" height="68" rx="14" fill="#f3d7cc"/>
+    <rect x="44" y="772" width="1112" height="68" rx="14" fill="#fff7f2" stroke="#f0d5c8"/>
+    <text x="60" y="800" fill="#9a3412" font-size="14" font-weight="700">Outside max server memory</text>
+    <text x="280" y="800" fill="#3d5a73" font-size="13">x64 thread stacks are 2,048 KB each. Linked servers, extended procedures, and OLE automation allocate through Windows directly.</text>
+    <text x="60" y="822" fill="#3d5a73" font-size="13">Compare Process: Private Bytes with Memory Manager: Total Server Memory. A large gap is memory inside the process that no engine clerk owns.</text>
+  </g>
+</svg>

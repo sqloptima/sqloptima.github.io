@@ -1,0 +1,185 @@
+---
+title: Regular Expressions in SQL Server 2025 — seven native REGEXP functions
+description: >-
+  A practical look at the seven native T-SQL REGEXP functions in SQL Server 2025 —
+  where they outpace LIKE and string loops, with a side-by-side playbook and a lab
+  script you can run yourself.
+summary: >-
+  Map REGEXP_LIKE, SUBSTR, REPLACE, COUNT, INSTR, MATCHES, and SPLIT_TO_TABLE,
+  then compare old-style and new-style patterns in the interactive playbook.
+date: 2026-12-06
+published: true
+category: SQL Server
+---
+
+If you already write regex in Python or JavaScript, you already know half of this story. SQL Server 2025 just gave T-SQL the same superpower — seven native `REGEXP_*` functions on Google [RE2](https://github.com/google/re2) — so messy text can get cleaned *inside* the engine before AI, RAG, or reporting ever sees it.
+
+Microsoft’s overview is here: [Work with regular expressions](https://learn.microsoft.com/sql/relational-databases/regular-expressions/overview?view=sql-server-ver17).
+
+## Why regex? What does it solve?
+
+<img src="/images/blog/regex-in-sqlserver-2025/why-messy-vs-clean.jpg" alt="Cartoon split screen: messy phones and SSNs on the left, clean tokens on the right" />
+
+<div className="regex-callout-grid">
+<div className="regex-callout"><strong>Why regex</strong><p>Real text is irregular. Phone numbers wear parentheses. Tags mix commas and pipes. Order IDs hide inside sentences. `LIKE` and fixed `SUBSTRING` lengths buckle under that noise.</p></div>
+<div className="regex-callout"><strong>What it solves</strong><p>Validate codes, extract `ORD-9042`, collapse spaces, mask SSNs before AI, count status codes, and split multi-delimiter tags into rows — without shipping every string job to the app tier.</p></div>
+</div>
+
+<div className="regex-callout-grid">
+<div className="regex-callout"><strong>Why not stay old-school?</strong><p>You still can. `LIKE`, `PATINDEX`, `CHARINDEX`, and recursive CTEs work. They just get long, brittle, and hard to review the moment the pattern needs quantifiers, capture groups, or multi-delimiter splits.</p></div>
+<div className="regex-callout"><strong>Limitations of the new REGEXP_*</strong><p>RE2 has no lookarounds. `\w` is ASCII-only. Default match is case-sensitive. Compat 170 is required for `LIKE` + the TVFs. MAX/LOB support is uneven. And regex is usually non-SARGable.</p></div>
+</div>
+
+<div className="regex-perf">
+<strong>Performance reality check</strong>
+<p>Native regex does <em>not</em> mean free performance. A pretty `REGEXP_LIKE` in a `WHERE` clause can still force scans, burn CPU, and slow the query. Keep indexing, predicates, and measured plans in the design. Optimize the query first; use regex where the pattern work is worth the cost.</p>
+</div>
+
+<img src="/images/blog/regex-in-sqlserver-2025/perf-warning.jpg" alt="Cartoon REGEXP race car dragging a table-scan anvil" />
+
+## DP-800 checkpoint practice
+
+Autoplay walks the DP-800 regex checkpoints. When a quiz appears, the walkthrough pauses — pick A–D, see whether you were right, then continue.
+
+<RegexDeckPlayer />
+
+## Compat 170 unlocks the full set
+
+```sql
+ALTER DATABASE RegexDemo SET COMPATIBILITY_LEVEL = 170;
+```
+
+| Needs 170 | Works on lower compat (SQL 2025 engine) |
+| --- | --- |
+| `REGEXP_LIKE` | `REGEXP_REPLACE` |
+| `REGEXP_MATCHES` | `REGEXP_SUBSTR` |
+| `REGEXP_SPLIT_TO_TABLE` | `REGEXP_COUNT`, `REGEXP_INSTR` |
+
+Stuck below 170? `REGEXP_COUNT(col, pat) > 0` is the practical stand-in for `REGEXP_LIKE`. See also [`REGEXP_LIKE` (Transact-SQL)](https://learn.microsoft.com/sql/t-sql/functions/regexp-like-transact-sql?view=sql-server-ver17).
+
+## Memory map: what do you need back?
+
+<img src="/images/blog/regex-in-sqlserver-2025/seven-buckets.jpg" alt="Cartoon four buckets for gatekeeper, cleaners, counters, and table makers" />
+
+Ask one question on every prompt: **true/false, text, number, or rows?**
+
+1. Gatekeeper → `REGEXP_LIKE`
+2. Cleaners → `REGEXP_SUBSTR`, `REGEXP_REPLACE`
+3. Counters → `REGEXP_COUNT`, `REGEXP_INSTR`
+4. Table makers → `REGEXP_MATCHES`, `REGEXP_SPLIT_TO_TABLE`
+
+## Interactive playbook — old style vs new style
+
+Edit the sample text and compare old-school string patterns side by side with native `REGEXP_*` before you paste anything into SSMS.
+
+<RegexPlaybook />
+
+## Check · extract · clean
+
+```sql
+WHERE REGEXP_LIKE(Code, N'^[A-Za-z]{2}\d{4}$')
+SELECT REGEXP_SUBSTR(Note, N'ORD-\d+')
+SELECT REGEXP_REPLACE(Note, N' +', N' ')
+SELECT REGEXP_REPLACE(Phone, N'\D', N'')
+SELECT REGEXP_REPLACE(Note, N'\d{3}-\d{2}-(\d{4})', N'XXX-XX-\1')
+```
+
+- `LIKE` describes the whole string; `REGEXP_LIKE` matches anywhere by default.
+- Regex ignores collation and defaults to **case-sensitive** — pass `'i'`.
+- Boolean `REGEXP_LIKE` cannot sit bare in a `SELECT` list — wrap `IIF` / `CASE`.
+- Flags must be `varchar` (`'i'`). `N'i'` fails.
+
+## Count · locate · rows
+
+```sql
+SELECT REGEXP_COUNT(Note, N'\d{3}')
+SELECT REGEXP_INSTR(N'Order #9042!', N'\d+')   -- 1-based → 8
+CROSS APPLY REGEXP_MATCHES(Note, N'#\w+')
+FROM REGEXP_SPLIT_TO_TABLE(Tags, N'[,;|\s]+')
+```
+
+TVFs live in `FROM` / `CROSS APPLY` only. T-SQL positions are **1-based**.
+
+## Rules worth remembering
+
+These points match Microsoft’s documented REGEXP behavior and the RE2 engine SQL Server wraps.
+
+<img src="/images/blog/regex-in-sqlserver-2025/slides/slide-14.png" alt="MAX columns need a CAST before some REGEXP functions" />
+
+**MAX / LOB:** Prefer `CAST(... AS nvarchar(4000))` before `REPLACE` / TVFs on exam day.
+
+Microsoft documents LOB support with a practical ceiling around **2 MB** for the string expression on several `REGEXP_*` functions. In the field — and on DP-800-style questions — `REGEXP_REPLACE`, `REGEXP_MATCHES`, and `REGEXP_SPLIT_TO_TABLE` are the ones that most often reject `nvarchar(max)` unless you cast first. `REGEXP_LIKE`, `REGEXP_COUNT`, and `REGEXP_INSTR` are usually safer with large inputs, still within that size limit.
+
+```sql
+SELECT REGEXP_REPLACE(
+         CAST(FeedbackCol AS nvarchar(4000)),
+         N'\d{3}-\d{2}-(\d{4})',
+         N'XXX-XX-\1'
+       );
+```
+
+<img src="/images/blog/regex-in-sqlserver-2025/slides/slide-15.png" alt="Flags are tiny but they matter: c i m s" />
+
+**Flags are tiny, but they matter.** Only `c`, `i`, `m`, and `s` are valid. Default is case-sensitive (`c`). There is no `'g'` — use occurrence `0` on `REGEXP_REPLACE` for all matches. If you combine conflicting flags, the last one wins (`'ic'` is sensitive; `'ci'` is insensitive).
+
+Example use cases:
+
+| Flag | When it shows up | Example |
+| --- | --- | --- |
+| `'i'` | Product codes or emails stored with mixed case | `REGEXP_LIKE(Code, N'^[a-z]{2}\d{4}$', 'i')` |
+| `'c'` | Explicit case-sensitive match (the default) | `REGEXP_LIKE(Tag, N'^SQL$', 'c')` — does not match `sql` |
+| `'m'` | Notes or logs with many lines; `^` / `$` per line | `REGEXP_LIKE(Body, N'^ERROR:', 'm')` |
+| `'s'` | Dot must cross newlines in a blob of text | `REGEXP_REPLACE(Blob, N'header.*footer', N'', 1, 0, 's')` |
+| occurrence `0` | Replace every SSN / phone fragment in one call | `REGEXP_REPLACE(Note, N'\d{3}-\d{2}-\d{4}', N'[redacted]', 1, 0, 'c')` |
+
+```sql
+-- CI collation does not make regex ignore case — flag 'i' does
+SELECT IIF(REGEXP_LIKE(N'SQL Server', N'^sql', 'i'), 1, 0);  -- 1
+
+-- Multi-line: flag each line that starts with ERROR
+SELECT REGEXP_COUNT(N'ok' + CHAR(10) + N'ERROR: disk' + CHAR(10) + N'ERROR: net', N'^ERROR:', 1, 'm');
+
+-- Dotall: '.' can span newlines when flag 's' is set
+SELECT REGEXP_REPLACE(N'header' + CHAR(10) + N'secret' + CHAR(10) + N'footer', N'header.*footer', N'[clean]', 1, 0, 's');
+```
+
+**RE2 engine limits:** SQL Server’s regex flavor is [Google RE2](https://github.com/google/re2), not Perl/.NET/Python. See the [RE2 syntax wiki](https://github.com/google/re2/wiki/Syntax) for the supported construct list. Practical DP-800 implications:
+
+- No lookarounds (`(?=...)`, `(?<=...)`) — rewrite with a capturing group instead.
+- Quantifiers are greedy by default; use `*?` / `+?` when a replace grabs too much.
+- `\w` is ASCII-oriented in this stack; prefer `\pL` (and `\d`) for real-world letters.
+- Capture groups like `\1` still work in `REGEXP_REPLACE` replacement strings.
+
+```sql
+-- Avoid lookbehind; capture the currency symbol instead
+SELECT REGEXP_REPLACE(N'Total $42.50', N'(\$)\d+\.\d{2}', N'\1**.**');
+```
+
+## Five-second checklist
+
+1. Compat **170** for LIKE / TVFs?
+2. Lookarounds? Cross out.
+3. Flag `g`? Cross out.
+4. MAX into REPLACE / TVF? CAST.
+5. Need rows? `FROM` / `CROSS APPLY`.
+6. Still measure the plan — regex is not a free pass on performance.
+
+## Lab script
+
+Run this only on a disposable SQL Server 2025 / Azure SQL / Fabric SQL DB instance. It creates or reuses `RegexDemo`.
+
+<div className="sql-download-panel"><p><strong>Native T-SQL Regex live demo</strong></p><p>Highlight one numbered section at a time. Talk through the result before moving on.</p><DownloadLink href="/downloads/tsql-regex-sql2025/TSQL_Regex_DP800_Live_Demo.sql">Download TSQL_Regex_DP800_Live_Demo.sql</DownloadLink></div>
+
+<ScriptViewer title="Native T-SQL Regex live demo (SQL Server 2025)" href="/downloads/tsql-regex-sql2025/TSQL_Regex_DP800_Live_Demo.sql" language="sql" />
+
+## Further reading
+
+- [Work with regular expressions (Microsoft Learn)](https://learn.microsoft.com/sql/relational-databases/regular-expressions/overview?view=sql-server-ver17)
+- [`REGEXP_LIKE` (Transact-SQL)](https://learn.microsoft.com/sql/t-sql/functions/regexp-like-transact-sql?view=sql-server-ver17)
+- [Regular expression functions (Transact-SQL)](https://learn.microsoft.com/sql/t-sql/functions/regular-expressions-functions-transact-sql?view=sql-server-ver17)
+- [What’s new in SQL Server 2025](https://learn.microsoft.com/sql/sql-server/what-s-new-in-sql-server-2025?view=sql-server-ver17)
+- [Regex GA announcement for SQL Server 2025 & Azure SQL](https://devblogs.microsoft.com/azure-sql/general-availability-announcement-regex-support-in-sql-server-2025-azure-sql/)
+- [Google RE2 on GitHub](https://github.com/google/re2)
+- [RE2 syntax reference](https://github.com/google/re2/wiki/Syntax)
+- [Exam DP-800 study guide](https://learn.microsoft.com/credentials/certifications/exams/dp-800/)
+- [Erland Sommarskog — Regular Expressions in SQL Server 2025](https://www.youtube.com/watch?v=7VDS596Ztzk)

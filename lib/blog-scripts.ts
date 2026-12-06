@@ -28,6 +28,7 @@ export const blogScripts: Readonly<Record<string, BlogScript>> = {
   "reading-wait-stats": { file: "top_server_waits.sql", title: "Top server waits" },
   "sql-server-wait-stats-troubleshooting-guide": { file: "top_server_waits.sql", title: "Top server waits" },
   "schema-drift-reliability": { file: "object_dependencies.sql", title: "Database object dependency inventory" },
+  "sql-server-memory-utilization-troubleshooting": { file: "memory_diagnostics.sql", title: "SQL Server memory diagnostic" },
   "sql-server-production-install-checklist": { file: "server_configuration_audit.sql", title: "Server configuration audit" },
   "stored-procedures-vs-inline-sql": { file: "stored_procedure_performance_audit.sql", title: "Stored procedure performance audit" },
   "table-variables-small-data": { file: "tempdb_configuration.sql", title: "TempDB configuration diagnostic" },
