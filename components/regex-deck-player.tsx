@@ -133,28 +133,33 @@ export function RegexDeckPlayer() {
   const inQuiz = Boolean(slide.quiz);
   const question = slide.quiz?.[quizIndex] ?? null;
 
+  function resetQuiz() {
+    setQuizIndex(0);
+    setPicked(null);
+    setRevealed(false);
+  }
+
+  function showSlide(nextIndex: number) {
+    setIndex((nextIndex + slides.length) % slides.length);
+    resetQuiz();
+  }
+
   useEffect(() => {
     if (paused || inQuiz) return;
     const timer = window.setInterval(() => {
-      setIndex((value) => (value + 1) % slides.length);
-      setQuizIndex(0);
-      setPicked(null);
-      setRevealed(false);
+      setIndex((value) => {
+        const next = (value + 1) % slides.length;
+        return next;
+      });
+      resetQuiz();
     }, 5000);
     return () => window.clearInterval(timer);
   }, [paused, inQuiz, index]);
 
-  useEffect(() => {
-    setQuizIndex(0);
-    setPicked(null);
-    setRevealed(false);
-    if (slides[index]?.quiz) setPaused(true);
-  }, [index]);
-
   const progress = useMemo(() => `${String(index + 1).padStart(2, "0")} / ${String(slides.length).padStart(2, "0")}`, [index]);
 
   function go(delta: number) {
-    setIndex((value) => (value + delta + slides.length) % slides.length);
+    showSlide(index + delta);
   }
 
   function choose(option: Choice) {
@@ -227,7 +232,7 @@ export function RegexDeckPlayer() {
                 key={item.src}
                 type="button"
                 className={slideIndex === index ? "active" : item.quiz ? "quiz" : ""}
-                onClick={() => setIndex(slideIndex)}
+                onClick={() => showSlide(slideIndex)}
                 aria-label={`Go to ${item.label}`}
                 aria-current={slideIndex === index ? "true" : undefined}
               />
